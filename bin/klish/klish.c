@@ -965,10 +965,18 @@ bool_t completion_ack_cb(ktp_session_t *ktp, const faux_msg_t *msg, void *udata)
 
 	// Single possible completion
 	if (1 == completions_num) {
-		char *compl = (char *)faux_list_data(faux_list_head(completions));
-		tinyrl_line_insert(ctx->tinyrl, compl, strlen(compl));
-		// Add space after completion
-		tinyrl_line_insert(ctx->tinyrl, " ", 1);
+		char *compl = NULL;
+		size_t len = 0;
+
+		compl = (char *)faux_list_data(faux_list_head(completions));
+		len = strlen(compl);
+		tinyrl_line_insert(ctx->tinyrl, compl, len);
+
+		/* Add space after completion, but not after a directory or
+		 * a URI scheme, more of the word is left to type
+		 */
+		if (len == 0 || compl[len - 1] != '/')
+			tinyrl_line_insert(ctx->tinyrl, " ", 1);
 		tinyrl_redisplay(ctx->tinyrl);
 
 	// Multi possible completions
