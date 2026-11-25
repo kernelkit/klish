@@ -313,6 +313,12 @@ static bool_t setid_setup(const struct options *opts)
 		return BOOL_FALSE;
 	}
 
+	// access(2) goes by the real group, the user's own is saved for ACTIONs
+	if (setresgid(getegid(), getegid(), getgid())) {
+		fprintf(stderr, "Error: Can't set group\n");
+		return BOOL_FALSE;
+	}
+
 	if (clearenv() != 0)
 		return BOOL_FALSE;
 	setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin", 1);
