@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <grp.h>
+#include <pwd.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -51,6 +52,9 @@
 bool_t daemonize(const char *pidfile);
 bool_t kentry_entrys_is_empty(const kentry_t *entry);
 static int create_listen_unix_sock(const char *path, const struct options *opts);
+static bool_t is_setid(void);
+static bool_t setid_setup(const struct options *opts);
+static int session_sock(uid_t uid);
 static kscheme_t *load_all_dbs(const char *dbs,
 	faux_ini_t *global_config, faux_error_t *error);
 static bool_t clear_scheme(kscheme_t *scheme, faux_error_t *error);
@@ -86,10 +90,15 @@ int main(int argc, char **argv)
 	struct sigaction sig_act = {};
 	sigset_t sig_set = {};
 	char *log_service_name = NULL;
+	uid_t uid = getuid(); // Of the caller, before any set-ID setup
 
 	// Parse command line options
 	opts = opts_init();
 	if (opts_parse(argc, argv, opts))
+		goto err;
+
+	// Started by the user, with the rights of the file owner
+	if (is_setid() && !setid_setup(opts))
 		goto err;
 
 	// Initialize syslog
@@ -115,16 +124,27 @@ int main(int argc, char **argv)
 	// DEBUG: Show options
 	opts_show(opts);
 
-	syslog(LOG_INFO, "Start daemon");
+	if (!opts->session)
+		syslog(LOG_INFO, "Start daemon");
 
 	// Fork the daemon if needed
-	if (!opts->foreground && !daemonize(opts->pidfile))
+	if (!opts->session && !opts->foreground && !daemonize(opts->pidfile))
 			goto err;
 
 	// Load scheme
 	if (!(scheme = load_all_dbs(opts->dbs, config, error))) {
 		fprintf(stderr, "Scheme errors:\n");
 		goto err;
+	}
+
+	// The client is already connected, there is nothing to listen for
+	if (opts->session) {
+		client_fd = session_sock(uid);
+		if (client_fd < 0) {
+			syslog(LOG_ERR, "No client of user %d on stdin", uid);
+			goto err;
+		}
+		goto service;
 	}
 
 	// Listen socket
@@ -187,6 +207,7 @@ err: // For listen daemon
 		return retval;
 	}
 
+service:
 	// ATTENTION: It's a forked service process
 	retval = -1; // Pessimism for service process
 	eloop = NULL;
@@ -244,6 +265,109 @@ err_client:
 	faux_str_free(log_service_name);
 
 	return retval;
+}
+
+
+static bool_t is_setid(void)
+{
+	return (getuid() != geteuid()) || (getgid() != getegid());
+}
+
+
+/** @brief Value of an environment variable we can pass on, or NULL.
+ */
+static char *safe_env(const char *name)
+{
+	const char *val = getenv(name);
+
+	if (!val || !*val)
+		return NULL;
+	if (strspn(val, "abcdefghijklmnopqrstuvwxyz"
+		"ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789+-._@") != strlen(val))
+		return NULL;
+
+	return faux_str_dup(val);
+}
+
+
+/** @brief Prepare a set-user-ID or set-group-ID process.
+ *
+ * The user chose the arguments and the environment.  Nothing of it may
+ * reach the plugins, some run with the rights of the file owner.  They
+ * get the environment of a login as the user we run as.
+ */
+static bool_t setid_setup(const struct options *opts)
+{
+	char *term = safe_env("TERM");
+	char *lang = safe_env("LANG");
+	struct passwd *pw = NULL;
+
+	if (!opts->session || opts->cfgfile_userdefined) {
+		fprintf(stderr, "Error: Only --session is allowed here\n");
+		return BOOL_FALSE;
+	}
+
+	// Owned by root: the same process as the daemon forks for a client
+	if (geteuid() == 0 && (setgroups(0, NULL) || setgid(0) || setuid(0))) {
+		fprintf(stderr, "Error: Can't become root\n");
+		return BOOL_FALSE;
+	}
+
+	if (clearenv() != 0)
+		return BOOL_FALSE;
+	setenv("PATH", "/usr/bin:/bin:/usr/sbin:/sbin", 1);
+	if (term)
+		setenv("TERM", term, 1);
+	if (lang)
+		setenv("LANG", lang, 1);
+	faux_str_free(term);
+	faux_str_free(lang);
+
+	pw = getpwuid(geteuid());
+	if (!pw) {
+		fprintf(stderr, "Error: No user with UID %d\n", geteuid());
+		return BOOL_FALSE;
+	}
+	setenv("USER", pw->pw_name, 1);
+	setenv("LOGNAME", pw->pw_name, 1);
+	setenv("HOME", pw->pw_dir, 1);
+	setenv("SHELL", pw->pw_shell, 1);
+
+	return BOOL_TRUE;
+}
+
+
+/** @brief Take over the client connection inherited on stdin.
+ *
+ * The other end must belong to the user who started us.  A socket to
+ * some other service would name its owner as the user of the session.
+ */
+static int session_sock(uid_t uid)
+{
+	struct ucred ucred = {};
+	socklen_t len = sizeof(ucred);
+	int sock = -1;
+	pid_t pid = -1;
+
+	if (getsockopt(STDIN_FILENO, SOL_SOCKET, SO_PEERCRED, &ucred, &len) < 0)
+		return -1;
+	if (ucred.uid != uid)
+		return -1;
+
+	sock = fcntl(STDIN_FILENO, F_DUPFD_CLOEXEC, 3);
+	if (sock < 0)
+		return -1;
+
+	// A session leader would get the pty of an ACTION as its
+	// controlling terminal, and with it the Ctrl-C meant for the ACTION
+	if (!faux_daemon(1, 0, NULL, 0) || (pid = fork()) < 0) {
+		close(sock);
+		return -1;
+	}
+	if (pid > 0)
+		_exit(0);
+
+	return sock;
 }
 
 

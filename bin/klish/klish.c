@@ -93,6 +93,7 @@ static bool_t ctrl_c_cb(faux_eloop_t *eloop, faux_eloop_type_e type,
 static void reset_hotkey_table(ctx_t *ctx);
 static bool_t send_winch_notification(ctx_t *ctx);
 static bool_t send_next_command(ctx_t *ctx);
+static int start_server(const char *server);
 static void signal_handler_empty(int signo);
 
 // Keys
@@ -180,7 +181,10 @@ int main(int argc, char **argv)
 		ctx.mode = MODE_STDIN;
 
 	// Connect to server
-	unix_sock = ktp_connect_unix(opts->unix_socket_path);
+	if (opts->server)
+		unix_sock = start_server(opts->server);
+	else
+		unix_sock = ktp_connect_unix(opts->unix_socket_path);
 	if (unix_sock < 0) {
 		fprintf(stderr, "Error: Can't connect to server\n");
 		goto err;
@@ -312,6 +316,46 @@ err:
 		return -1;
 
 	return 0;
+}
+
+
+/** @brief Start a server of our own for this session.
+ *
+ * It gets one end of a socket pair as stdin and serves only us.  When
+ * it is ready it carries on in the background and what we started exits.
+ */
+static int start_server(const char *server)
+{
+	int sv[2] = {-1, -1};
+	int status = 0;
+	pid_t pid = -1;
+
+	if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, sv) < 0)
+		return -1;
+
+	pid = fork();
+	if (pid < 0) {
+		close(sv[0]);
+		close(sv[1]);
+		return -1;
+	}
+
+	if (pid == 0) {
+		dup2(sv[1], STDIN_FILENO);
+		execl(server, server, "--session", (char *)NULL);
+		fprintf(stderr, "Error: Can't start %s: %s\n", server, strerror(errno));
+		_exit(127);
+	}
+
+	close(sv[1]);
+
+	if ((waitpid(pid, &status, 0) < 0) ||
+	    !WIFEXITED(status) || (WEXITSTATUS(status) != 0)) {
+		close(sv[0]);
+		return -1;
+	}
+
+	return sv[0];
 }
 
 
