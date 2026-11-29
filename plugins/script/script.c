@@ -2,6 +2,8 @@
  *
  */
 
+#define _GNU_SOURCE
+
 #include <assert.h>
 #include <grp.h>
 #include <stdio.h>
@@ -248,21 +250,24 @@ int script_script(kcontext_t *context)
 		int res;
 
 		populate_env(context);
-		setgroups(0, NULL);
+		// A klishd that is not root already has the groups of the user
+		if (geteuid() == 0) {
+			setgroups(0, NULL);
 
-		// Get supplementary groups
-		if (getgrouplist(ksession_user(session), gid, groups, &ngroups) == -1) {
-			syslog(LOG_ERR, "Failed retrieving supplementary groups: %s", strerror(errno));
-			_exit(-1);
-		}
+			// Get supplementary groups
+			if (getgrouplist(ksession_user(session), gid, groups, &ngroups) == -1) {
+				syslog(LOG_ERR, "Failed retrieving supplementary groups: %s", strerror(errno));
+				_exit(-1);
+			}
 
-		// Set supplementary groups
-		if (setgroups(ngroups, groups) != 0) {
-			syslog(LOG_ERR, "Failed setting supplementary groups: %s", strerror(errno));
-			_exit(-1);
+			// Set supplementary groups
+			if (setgroups(ngroups, groups) != 0) {
+				syslog(LOG_ERR, "Failed setting supplementary groups: %s", strerror(errno));
+				_exit(-1);
+			}
 		}
-		// Drop privileges
-		if (setgid(gid) || setuid(uid)) {
+		// Drop privileges, also the group of a set-group-ID klishd
+		if (setresgid(gid, gid, gid) || setuid(uid)) {
 			syslog(LOG_ERR, "Failed dropping privileges to (UID:%d GID:%d): %s",
 			       uid, gid, strerror(errno));
 			_exit(-1);

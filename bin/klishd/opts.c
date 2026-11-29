@@ -40,6 +40,7 @@ struct options *opts_init(void)
 	opts->socket_group = NULL; // No group change by default
 	opts->cfgfile_userdefined = BOOL_FALSE;
 	opts->foreground = BOOL_FALSE; // Daemonize by default
+	opts->session = BOOL_FALSE;
 	opts->verbose = BOOL_FALSE;
 	opts->log_facility = LOG_DAEMON;
 	opts->dbs = faux_str_dup(DEFAULT_DBS);
@@ -65,12 +66,13 @@ void opts_free(struct options *opts)
  */
 int opts_parse(int argc, char *argv[], struct options *opts)
 {
-	static const char *shortopts = "hp:f:dl:v";
+	static const char *shortopts = "hp:f:dsl:v";
 	static const struct option longopts[] = {
 		{"help",		0, NULL, 'h'},
 		{"pid",			1, NULL, 'p'},
 		{"conf",		1, NULL, 'f'},
 		{"foreground",		0, NULL, 'd'},
+		{"session",		0, NULL, 's'},
 		{"verbose",		0, NULL, 'v'},
 		{"facility",		1, NULL, 'l'},
 		{NULL,			0, NULL, 0}
@@ -95,6 +97,9 @@ int opts_parse(int argc, char *argv[], struct options *opts)
 			break;
 		case 'd':
 			opts->foreground = BOOL_TRUE;
+			break;
+		case 's':
+			opts->session = BOOL_TRUE;
 			break;
 		case 'v':
 			opts->verbose = BOOL_TRUE;
@@ -145,6 +150,7 @@ void help(int status, const char *argv0)
 		printf("Options :\n");
 		printf("\t-h, --help Print this help.\n");
 		printf("\t-d, --foreground Don't daemonize.\n");
+		printf("\t-s, --session Serve the client connected to stdin, then exit.\n");
 		printf("\t-v, --verbose Be verbose.\n");
 		printf("\t-p <path>, --pid=<path> File to save daemon's PID to ("
 			DEFAULT_PIDFILE ").\n");

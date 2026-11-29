@@ -18,6 +18,7 @@ struct options {
 	char *cfgfile;
 	bool_t cfgfile_userdefined;
 	char *unix_socket_path;
+	char *server; // Program to start for the session, NULL to connect
 	char *pager;
 	char *banner;
 	bool_t pager_enabled;

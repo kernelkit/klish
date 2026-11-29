@@ -62,6 +62,7 @@ void opts_free(struct options *opts)
 		return;
 	faux_str_free(opts->cfgfile);
 	faux_str_free(opts->unix_socket_path);
+	faux_str_free(opts->server);
 	faux_str_free(opts->pager);
 	faux_list_free(opts->commands);
 	faux_list_free(opts->files);
@@ -204,6 +205,12 @@ bool_t config_parse(const char *cfgfile, struct options *opts)
 	if ((tmp = faux_ini_find(ini, "UnixSocketPath"))) {
 		faux_str_free(opts->unix_socket_path);
 		opts->unix_socket_path = faux_str_dup(tmp);
+	}
+
+	// Server: start it for this session instead of connecting to one
+	if ((tmp = faux_ini_find(ini, "Server"))) {
+		faux_str_free(opts->server);
+		opts->server = faux_str_dup(tmp);
 	}
 
 	// Pager

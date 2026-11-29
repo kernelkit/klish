@@ -21,6 +21,7 @@ struct options {
 	char *socket_group;
 	char *dbs;
 	bool_t foreground; // Don't daemonize
+	bool_t session; // Serve the one client on stdin, then exit
 	bool_t verbose;
 	int log_facility;
 };
