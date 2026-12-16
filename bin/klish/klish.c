@@ -721,6 +721,9 @@ static bool_t stdin_cb(faux_eloop_t *eloop, faux_eloop_type_e type,
 		if (close_stdin && (bytes_readed <= 0)) {
 			ktp_session_stdin_close(ctx->ktp);
 			faux_eloop_del_fd(eloop, STDIN_FILENO);
+			// The terminal is gone, nobody is left to end the command
+			if (ctx->mode == MODE_INTERACTIVE)
+				rc = BOOL_FALSE;
 		}
 
 	// Input is not needed

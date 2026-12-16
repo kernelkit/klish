@@ -137,11 +137,31 @@ kexec_t *kexec_new(ksession_t *session, kcontext_type_e type)
 }
 
 
+// A command that is still running has lost its client, hang up on it.
+// With a pseudo-terminal the action leads the session of the command.
+static void kexec_hangup(kexec_t *exec)
+{
+	faux_list_node_t *iter = NULL;
+	kcontext_t *context = NULL;
+
+	iter = kexec_contexts_iter(exec);
+	while ((context = kexec_contexts_each(&iter))) {
+		pid_t pid = kcontext_pid(context);
+
+		if (kcontext_done(context) || (pid <= 0))
+			continue;
+		if (kill(-pid, SIGHUP) < 0)
+			kill(pid, SIGHUP);
+	}
+}
+
+
 void kexec_free(kexec_t *exec)
 {
 	if (!exec)
 		return;
 
+	kexec_hangup(exec);
 	faux_list_free(exec->contexts);
 
 	if (exec->stdin != -1)
