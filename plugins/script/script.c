@@ -6,6 +6,7 @@
 
 #include <assert.h>
 #include <grp.h>
+#include <signal.h>
 #include <stdio.h>
 #include <unistd.h>
 #include <string.h>
@@ -284,6 +285,9 @@ int script_script(kcontext_t *context)
 
 		_exit(WEXITSTATUS(res));
 	}
+
+	// The terminal sends Ctrl-C to us too, leave it to the command
+	signal(SIGINT, SIG_IGN);
 
 	// Wait for the child process
 	while (waitpid(cpid, &status, 0) != cpid)
